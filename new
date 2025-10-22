@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Analysis Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/papaparse/5.3.2/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .metric-card {
+            transition: all 0.3s ease-in-out;
+        }
+        .metric-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+        }
+        .modal-content {
+            max-height: 80vh;
+        }
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke-width='2' stroke='%236b7280' class='w-6 h-6'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19.5 8.25l-7.5 7.5-7.5-7.5' /%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.5rem center;
+            background-size: 1.5em 1.5em;
+            padding-right: 2.5rem;
+        }
+        .accordion-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease-in-out;
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="antialiased text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 sm:p-6 lg:p-8">
+        
+        <header class="text-center mb-8">
+            <h1 class="text-3xl sm:text-4xl font-bold text-gray-900">Intelligent Order Analysis</h1>
+            <p id="subtitle" class="text-md text-gray-600 mt-2">Get automated insights from your courier data.</p>
+        </header>
+
+        <!-- Step 1: File Uploader -->
+        <div id="step-1-upload" class="max-w-2xl mx-auto bg-white p-8 rounded-xl shadow-md text-center fade-in">
+             <h2 class="text-xl font-semibold mb-1 text-gray-800">Step 1: Upload Your File</h2>
+             <p class="text-gray-500 mb-4 text-sm">Start by uploading your CSV or Excel file.</p>
+            <div id="dropzone" class="border-2 border-dashed border-gray-300 rounded-lg p-8 hover:border-indigo-500 transition-colors">
+                <div id="upload-prompt">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true"><path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <p class="mt-4 text-lg text-gray-600">
+                        <label for="file-upload" class="relative cursor-pointer bg-white rounded-md font-medium text-indigo-600 hover:text-indigo-500">
+                            <span>Upload a file</span>
+                            <input id="file-upload" name="file-upload" type="file" class="sr-only" accept=".csv, .xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
+                        </label>
+                         or drag and drop
+                    </p>
+                    <p class="text-xs text-gray-500 mt-1">CSV or XLSX files</p>
+                </div>
+                <div id="upload-progress" class="hidden">
+                    <p id="file-name" class="font-semibold text-indigo-700"></p>
+                    <div class="w-full bg-gray-200 rounded-full h-2.5 mt-2">
+                        <div id="progress-bar" class="bg-indigo-600 h-2.5 rounded-full" style="width: 0%"></div>
+                    </div>
+                     <p class="text-sm text-gray-500 mt-2">Analyzing file...</p>
+                </div>
+            </div>
+            <p id="file-error" class="text-red-500 mt-4 text-sm"></p>
+        </div>
+
+        <!-- Step 2: Column Mapper -->
+        <div id="step-2-mapping" class="hidden max-w-3xl mx-auto bg-white p-8 rounded-xl shadow-md fade-in">
+            <h2 class="text-xl font-semibold mb-1 text-gray-800 text-center">Step 2: Confirm Columns</h2>
+            <p class="text-center text-gray-600 mb-6">We've automatically detected your columns. Please confirm they are correct.</p>
+            <div id="mapper" class="space-y-3"></div>
+            <div id="mapping-warning" class="mt-4 text-center text-sm text-yellow-700 bg-yellow-50 p-3 rounded-md hidden"></div>
+            <p id="mapping-error" class="text-red-500 mt-4 text-sm text-center"></p>
+            <div class="mt-8 flex justify-center space-x-4">
+                <button id="back-btn" class="bg-gray-200 text-gray-800 font-bold py-2 px-6 rounded-lg hover:bg-gray-300 transition-colors">Back</button>
+                <button id="process-btn" class="bg-indigo-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-indigo-700 transition-colors">Analyze Data</button>
+            </div>
+        </div>
+
+        <!-- Step 3: Dashboard -->
+        <main id="dashboard" class="hidden fade-in">
+            <!-- Metric Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                <div class="metric-card bg-white p-6 rounded-xl shadow-md flex items-center space-x-4"><div class="bg-green-100 p-3 rounded-full"><svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div><div><p class="text-gray-500 text-sm">Total Delivered</p><p id="total-delivered" class="text-2xl font-bold"></p></div></div>
+                <div class="metric-card bg-white p-6 rounded-xl shadow-md flex items-center space-x-4"><div class="bg-red-100 p-3 rounded-full"><svg class="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div><div><p class="text-gray-500 text-sm">Canceled & Returned</p><p id="total-canceled" class="text-2xl font-bold"></p></div></div>
+                <div id="other-statuses-card" class="metric-card bg-white p-6 rounded-xl shadow-md flex items-center space-x-4 cursor-pointer"><div class="bg-blue-100 p-3 rounded-full"><svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div><div><p class="text-gray-500 text-sm">In Transit / Other</p><p id="other-statuses" class="text-2xl font-bold"></p></div></div>
+                <div class="metric-card bg-white p-6 rounded-xl shadow-md flex items-center space-x-4"><div class="bg-yellow-100 p-3 rounded-full"><svg class="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg></div><div><p class="text-gray-500 text-sm">Avg. Days In Transit</p><p id="avg-delivery-time" class="text-2xl font-bold"></p></div></div>
+            </div>
+            
+            <!-- Insights Section -->
+             <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h3 class="text-lg font-semibold mb-4 flex items-center"><svg class="w-6 h-6 text-indigo-500 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>Performance Insights</h3>
+                <ul id="insights-list" class="space-y-2 text-gray-700"></ul>
+            </div>
+
+            <!-- Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                 <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="text-lg font-semibold mb-4">Weekly Performance Trend</h3>
+                    <canvas id="performanceChart"></canvas>
+                </div>
+                 <div class="bg-white p-6 rounded-xl shadow-md">
+                    <h3 class="text-lg font-semibold mb-4">Area-wise Weekly Performance</h3>
+                    <div class="mb-4 max-w-xs">
+                        <label for="city-select" class="block text-sm font-medium text-gray-700">Select a City:</label>
+                        <select id="city-select" class="mt-1 block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md border"></select>
+                    </div>
+                    <canvas id="areaPerformanceChart"></canvas>
+                </div>
+            </div>
+
+             <!-- Deeper Analysis -->
+            <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h3 class="text-lg font-semibold mb-4">Deeper Analysis: Actionable Orders</h3>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-6">
+                    <div>
+                        <h4 class="font-semibold text-blue-700 mb-2">Booked (Not Dispatched)</h4>
+                        <div id="booked-not-dispatched" class="space-y-2"></div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-orange-700 mb-2">"Stuck in Transit" Orders</h4>
+                        <div id="stuck-in-transit" class="space-y-2"></div>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-purple-700 mb-2">"Repeat Offender" Customers</h4>
+                        <div id="repeat-offenders" class="space-y-2"></div>
+                    </div>
+                </div>
+            </div>
+
+             <!-- Performance Hotspots -->
+            <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h3 class="text-lg font-semibold mb-4">Performance Hotspots by City (Cancellation Rate)</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+                    <div>
+                        <h4 class="font-semibold text-green-700 mb-2">Top 5 Performers (Lowest Cancellation Rate)</h4>
+                        <ul id="top-performers" class="space-y-3"></ul>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold text-red-700 mb-2">Bottom 5 Performers (Highest Cancellation Rate)</h4>
+                        <ul id="bottom-performers" class="space-y-3"></ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cancellation Reasons -->
+            <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                <h3 class="text-lg font-semibold mb-4">Top Cancellation & Return Reasons</h3>
+                <div id="top-cancel-reasons" class="space-y-2"></div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Other Statuses Modal -->
+    <div id="status-modal" class="modal-backdrop hidden"><div class="bg-white rounded-xl shadow-2xl w-11/12 md:w-1/3 modal-content"><div class="p-6 border-b border-gray-200 flex justify-between items-center"><h3 class="text-xl font-semibold">"In Transit / Other" Breakdown</h3><button id="close-status-modal" class="text-gray-400 hover:text-gray-600"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button></div><div id="other-status-list" class="p-6 overflow-y-auto"></div></div></div>
+
+    <script>
+        const step1 = document.getElementById('step-1-upload');
+        const step2 = document.getElementById('step-2-mapping');
+        const dashboard = document.getElementById('dashboard');
+        const fileInput = document.getElementById('file-upload');
+        const dropzone = document.getElementById('dropzone');
+        const uploadPrompt = document.getElementById('upload-prompt');
+        const uploadProgress = document.getElementById('upload-progress');
+        const fileNameEl = document.getElementById('file-name');
+        const progressBar = document.getElementById('progress-bar');
+        const fileError = document.getElementById('file-error');
+        const processBtn = document.getElementById('process-btn');
+        const backBtn = document.getElementById('back-btn');
+
+        let rawData = [];
+        let fileHeaders = [];
+        let performanceChart = null;
+        let areaPerformanceChart = null;
+        
+        const REQUIRED_FIELDS = [
+            { id: 'status', label: 'Order Status', aias: ['status'] },
+            { id: 'destination', label: 'Destination City', aias: ['destination', 'city'] },
+            { id: 'bookingDate', label: 'Booking Date', aias: ['booking date', 'date'] },
+            { id: 'reason', label: 'Primary Reason', aias: ['reason'], optional: true },
+            { id: 'cancellationRemarks', label: 'Cancellation Remarks', aias: ['cancellation remarks', 'remarks'], optional: true },
+            { id: 'orderId', label: 'Order ID', aias: ['order id'] },
+            { id: 'trackingNo', label: 'Tracking Number', aias: ['tracking no.', 'tracking #', 'tracking no'] },
+            { id: 'consigneeName', label: 'Customer Name', aias: ['consignee name', 'customer name', 'name'] },
+            { id: 'consigneeContact', label: 'Customer Contact', aias: ['consignee contact', 'contact', 'phone'] }
+        ];
+
+        function handleFile(file) {
+            if (!file) return;
+
+            fileError.textContent = '';
+            uploadPrompt.classList.add('hidden');
+            uploadProgress.classList.remove('hidden');
+            fileNameEl.textContent = file.name;
+            progressBar.style.width = '0%';
+
+            const fileExtension = file.name.split('.').pop().toLowerCase();
+            
+            let progress = 0;
+            const interval = setInterval(() => {
+                progress += 10;
+                progressBar.style.width = progress + '%';
+                if (progress >= 90) clearInterval(interval);
+            }, 50);
+
+            const parseFile = (data, headers) => {
+                clearInterval(interval);
+                progressBar.style.width = '100%';
+                rawData = data;
+                fileHeaders = headers.map(h => h ? String(h).trim() : '').filter(Boolean);
+
+                if (fileHeaders.length === 0) {
+                    resetUploader('Could not find any valid column headers in the file. Please ensure the first or second row contains headers.');
+                    return;
+                }
+                setTimeout(() => {
+                    displayColumnMapper();
+                    step1.classList.add('hidden');
+                    step2.classList.remove('hidden');
+                }, 400);
+            };
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = e.target.result;
+                    if (fileExtension === 'csv') {
+                        const text = new TextDecoder("utf-8").decode(data);
+                        const lines = text.split(/\r\n|\n|\r/);
+                        const firstLineCells = lines[0].split(',');
+                        const isTitleRow = firstLineCells.length > 1 && firstLineCells[1].trim() === '' && firstLineCells[0].trim() !== '';
+                        const csvToParse = isTitleRow ? lines.slice(1).join('\n') : text;
+                        
+                        Papa.parse(csvToParse, {
+                            header: true,
+                            skipEmptyLines: true,
+                            complete: (results) => parseFile(results.data, results.meta.fields),
+                            error: (error) => resetUploader('Error parsing CSV file.')
+                        });
+
+                    } else if (['xlsx', 'xls'].includes(fileExtension)) {
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const cellA1 = worksheet['A1'] ? worksheet['A1'].v : '';
+                        const cellB1 = worksheet['B1'] ? worksheet['B1'].v : undefined;
+                        let rangeOptions = { cellDates: true, defval: "" };
+                        if (cellA1 && cellB1 === undefined) {
+                            rangeOptions.range = 1; 
+                        }
+                        
+                        const jsonData = XLSX.utils.sheet_to_json(worksheet, rangeOptions);
+                        if (jsonData.length === 0) throw new Error('No data found in the sheet.');
+                        
+                        parseFile(jsonData, Object.keys(jsonData[0]));
+                    }
+                } catch (err) {
+                     resetUploader(`Error processing file: ${err.message}`);
+                }
+            };
+            
+            if (fileExtension === 'csv' || ['xlsx', 'xls'].includes(fileExtension)) {
+                 reader.readAsArrayBuffer(file);
+            } else {
+                resetUploader('Invalid file type. Please upload a CSV or XLSX file.');
+            }
+        }
+
+        function resetUploader(errorMsg = '') {
+            fileError.textContent = errorMsg;
+            uploadPrompt.classList.remove('hidden');
+            uploadProgress.classList.add('hidden');
+            fileInput.value = '';
+        }
+
+        fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, e => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+        });
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropzone.addEventListener(eventName, () => dropzone.classList.add('border-indigo-500', 'bg-indigo-50'));
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, () => dropzone.classList.remove('border-indigo-500', 'bg-indigo-50'));
+        });
+        dropzone.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
+
+        backBtn.addEventListener('click', () => {
+            step2.classList.add('hidden');
+            step1.classList.remove('hidden');
+            resetUploader();
+        });
+
+        function displayColumnMapper() {
+            const mapperDiv = document.getElementById('mapper');
+            mapperDiv.innerHTML = '';
+
+            REQUIRED_FIELDS.forEach(field => {
+                 const bestMatch = findBestHeaderMatch(field.aias, fileHeaders);
+                 const options = fileHeaders.map(header => `<option value="${header}" ${header === bestMatch ? 'selected' : ''}>${header}</option>`).join('');
+                mapperDiv.innerHTML += `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center border-b border-gray-200 py-2">
+                        <label for="${field.id}-select" class="text-sm font-medium text-gray-700">${field.label}${field.optional ? '' : ' <span class="text-red-500">*</span>'}:</label>
+                        <select id="${field.id}-select" class="block w-full pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md border">
+                            <option value="">${field.optional ? 'Skip this field' : 'Select a column...'}</option>
+                            ${options}
+                        </select>
+                    </div>`;
+            });
+        }
+        
+        function findBestHeaderMatch(aias, headers) {
+            for(const aia of aias) {
+                const normalizedAia = aia.toLowerCase().replace(/[^a-z0-9]/g, '');
+                for(const header of headers) {
+                    const normalizedHeader = header.toLowerCase().replace(/[^a-z0-9]/g, '');
+                    if (normalizedHeader === normalizedAia) return header;
+                }
+            }
+            return null;
+        }
+
+        processBtn.addEventListener('click', () => {
+            document.getElementById('mapping-error').textContent = '';
+            const mapping = {};
+            let isValid = true;
+            for (const field of REQUIRED_FIELDS) {
+                const select = document.getElementById(`${field.id}-select`);
+                if (!select.value && !field.optional) {
+                    document.getElementById('mapping-error').textContent = `Please map the "${field.label}" field.`;
+                    isValid = false;
+                    break;
+                }
+                mapping[field.id] = select.value;
+            }
+
+            if (isValid) {
+                const processedData = rawData.map(row => {
+                    const newRow = {};
+                    for (const field of REQUIRED_FIELDS) {
+                        newRow[field.id] = row[mapping[field.id]] || "";
+                    }
+                    return newRow;
+                }).filter(row => row.status && row.bookingDate);
+                
+                processAndDisplayDashboard(processedData);
+                step2.classList.add('hidden');
+                dashboard.classList.remove('hidden');
+                document.getElementById('subtitle').textContent = "Here are the insights from your data.";
+            }
+        });
+
+        // Dashboard Logic starts here
+        function processAndDisplayDashboard(data) {
+            let delivered = 0, canceled = 0, otherTotal = 0, totalTransitDays = 0, inTransitCount = 0;
+            const cancelReasons = {}, otherStatusMap = new Map();
+            const cityPerformance = {};
+            const stuckInTransit = { '5-7': [], '8-10': [], '10+': [] };
+            const repeatOffenders = {};
+            const bookedNotDispatched = { '2-4': [], '5-7': [], '8-10': [], '10+': [] }; // MODIFIED
+            
+            data.forEach(row => {
+                const status = row.status ? String(row.status).toLowerCase() : 'unknown';
+                const city = row.destination || 'Unknown';
+                if (!cityPerformance[city]) cityPerformance[city] = { delivered: 0, canceled: 0 };
+                
+                const isDelivered = status.includes('delivered');
+                const isCanceled = status.includes('cancel') || status.includes('return');
+                const isBooked = status.includes('book'); // NEW
+                
+                if (isDelivered) {
+                    delivered++;
+                    cityPerformance[city].delivered++;
+                } else if (isCanceled) {
+                    canceled++;
+                    cityPerformance[city].canceled++;
+                    const reason = (row.reason && row.reason !== '-') ? row.reason : (row.cancellationRemarks && row.cancellationRemarks !== '-') ? row.cancellationRemarks : 'Not specified';
+                    if (!cancelReasons[reason]) cancelReasons[reason] = [];
+                    cancelReasons[reason].push(row);
+                    
+                    const contact = row.consigneeContact || 'Unknown';
+                    if (!repeatOffenders[contact]) repeatOffenders[contact] = [];
+                    repeatOffenders[contact].push(row);
+
+                } else if (isBooked) { // NEW
+                    let bookingDate = row.bookingDate instanceof Date ? row.bookingDate : new Date(row.bookingDate);
+                    if (!isNaN(bookingDate.getTime())) {
+                        const transitDays = Math.floor((new Date() - bookingDate) / (1000 * 60 * 60 * 24));
+                        if (transitDays >= 10) {
+                            bookedNotDispatched['10+'].push(row);
+                        } else if (transitDays >= 8) {
+                            bookedNotDispatched['8-10'].push(row);
+                        } else if (transitDays >= 5) {
+                            bookedNotDispatched['5-7'].push(row);
+                        } else if (transitDays >= 2) {
+                            bookedNotDispatched['2-4'].push(row);
+                        }
+                    }
+                } else { // This is now In Transit / Other
+                    otherTotal++;
+                    otherStatusMap.set(row.status, (otherStatusMap.get(row.status) || 0) + 1);
+                    
+                    // "Stuck in Transit" and "Avg. Delivery Time" logic now only applies to this 'else' block
+                    let bookingDate = row.bookingDate instanceof Date ? row.bookingDate : new Date(row.bookingDate);
+                    if (!isNaN(bookingDate.getTime())) {
+                        const transitDays = Math.floor((new Date() - bookingDate) / (1000 * 60 * 60 * 24));
+                        if (transitDays >= 5) {
+                            if (transitDays <= 7) stuckInTransit['5-7'].push(row);
+                            else if (transitDays <= 10) stuckInTransit['8-10'].push(row);
+                            else stuckInTransit['10+'].push(row);
+                        }
+                        if (transitDays >= 0) {
+                            totalTransitDays += transitDays;
+                            inTransitCount++;
+                        }
+                    }
+                }
+            });
+
+            document.getElementById('total-delivered').textContent = delivered;
+            document.getElementById('total-canceled').textContent = canceled;
+            document.getElementById('other-statuses').textContent = otherTotal; // This now excludes 'Booked'
+            document.getElementById('avg-delivery-time').textContent = `${inTransitCount > 0 ? (totalTransitDays / inTransitCount).toFixed(1) : 'N/A'} days`;
+
+            // Performance Hotspots by Cancellation Rate
+            const performanceScores = Object.entries(cityPerformance).map(([city, counts]) => {
+                const total = counts.delivered + counts.canceled;
+                const cancelRate = total > 0 ? (counts.canceled / total) * 100 : 0;
+                return { city, cancelRate, total, delivered: counts.delivered, canceled: counts.canceled };
+            }).filter(c => c.total >= 5); 
+
+            const topPerformers = [...performanceScores].sort((a, b) => a.cancelRate - b.cancelRate).slice(0, 5);
+            const bottomPerformers = [...performanceScores].sort((a, b) => b.cancelRate - a.cancelRate).slice(0, 5);
+            
+            updateHotspotList('top-performers', topPerformers, 'green');
+            updateHotspotList('bottom-performers', bottomPerformers, 'red');
+
+            // Deeper Analysis Sections
+            updateBookedNotDispatchedList(bookedNotDispatched); // MODIFIED
+            updateStuckInTransitList(stuckInTransit);
+            updateRepeatOffendersList(repeatOffenders);
+            
+            // Cancellation Reasons Accordion
+            const sortedReasons = Object.entries(cancelReasons).sort((a,b) => b[1].length - a[1].length).slice(0, 10);
+            const reasonsContainer = document.getElementById('top-cancel-reasons');
+            reasonsContainer.innerHTML = '';
+            if (sortedReasons.length > 0) {
+                sortedReasons.forEach(([reason, orders]) => {
+                    const orderRows = orders.map(o => `<tr><td class="p-2 text-sm">${o.orderId || '-'}</td><td class="p-2 text-sm">${o.consigneeName || '-'}</td><td class="p-2 text-sm">${o.trackingNo || '-'}</td></tr>`).join('');
+                    const accordionItem = document.createElement('div');
+                    accordionItem.className = 'border border-gray-200 rounded-lg';
+                    accordionItem.innerHTML = `<button class="accordion-header w-full flex justify-between items-center text-left p-4 bg-gray-50 hover:bg-gray-100 focus:outline-none"><span class="font-medium text-gray-800">${reason}</span><div class="flex items-center"><span class="font-semibold bg-red-100 text-red-700 rounded-full px-2.5 py-0.5 mr-4">${orders.length}</span><svg class="w-5 h-5 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></div></button><div class="accordion-content bg-white"><div class="p-4 overflow-x-auto"><table class="min-w-full divide-y divide-gray-200"><thead class="bg-gray-50"><tr><th class="p-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Order ID</th><th class="p-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Customer</th><th class="p-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Tracking #</th></tr></thead><tbody class="bg-white divide-y divide-gray-200">${orderRows}</tbody></table></div></div>`;
+                    reasonsContainer.appendChild(accordionItem);
+                });
+                reasonsContainer.querySelectorAll('.accordion-header').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const content = button.nextElementSibling;
+                        const icon = button.querySelector('svg');
+                        const isExpanded = content.style.maxHeight && content.style.maxHeight !== '0px';
+                        reasonsContainer.querySelectorAll('.accordion-content').forEach(c => c.style.maxHeight = '0px');
+                        reasonsContainer.querySelectorAll('.accordion-header svg').forEach(i => i.classList.remove('rotate-180'));
+                        if (!isExpanded) {
+                            content.style.maxHeight = content.scrollHeight + "px";
+                            icon.classList.add('rotate-180');
+                        }
+                    });
+                });
+            } else {
+                reasonsContainer.innerHTML = `<p class="text-center text-gray-500">No cancellation or return reason data to display.</p>`;
+            }
+
+
+            // Other Status Modal
+            const otherStatusList = document.getElementById('other-status-list');
+            otherStatusList.innerHTML = '';
+            [...otherStatusMap.entries()].sort((a, b) => b[1] - a[1]).forEach(([status, count]) => {
+                otherStatusList.innerHTML += `<div class="flex justify-between items-center py-2"><span class="text-gray-700">${status}</span><span class="font-semibold">${count}</span></div>`;
+            });
+
+            // Charts
+            const { labels, deliveredData, canceledData } = getWeeklyData(data);
+            renderPerformanceChart(labels, deliveredData, canceledData);
+
+            const citySelect = document.getElementById('city-select');
+            citySelect.innerHTML = '<option value="">All Cities</option>';
+            [...Object.keys(cityPerformance)].sort().forEach(city => {
+                if(city !== "Unknown") citySelect.innerHTML += `<option value="${city}">${city}</option>`;
+            });
+            citySelect.addEventListener('change', () => {
+                const cityData = getWeeklyData(data, citySelect.value);
+                renderAreaPerformanceChart(cityData.labels, cityData.deliveredData, cityData.canceledData);
+            });
+            renderAreaPerformanceChart(labels, deliveredData, canceledData);
+
+            // Insights
+            const totalBooked = bookedNotDispatched['2-4'].length + bookedNotDispatched['5-7'].length + bookedNotDispatched['8-10'].length + bookedNotDispatched['10+'].length; // NEW
+            generateInsights(data, topPerformers, bottomPerformers, sortedReasons, totalBooked); // MODIFIED
+        }
+        
+        function updateHotspotList(elementId, cities, color) {
+            const list = document.getElementById(elementId);
+            list.innerHTML = '';
+            if (cities.length === 0) {
+                 list.innerHTML = `<li class="text-sm text-gray-500">Not enough data for analysis (min. 5 orders per city).</li>`;
+                 return;
+            }
+            cities.forEach(item => {
+                const rateText = elementId === 'top-performers' ? 'Success' : 'Cancellation';
+                const score = elementId === 'top-performers' ? 100 - item.cancelRate : item.cancelRate;
+
+                list.innerHTML += `
+                 <li class="py-2 border-b border-gray-100 last:border-b-0">
+                    <div class="flex justify-between items-center text-sm">
+                        <span class="font-semibold text-gray-800">${item.city}</span>
+                        <span class="font-bold text-${color}-600">${item.cancelRate.toFixed(1)}%</span>
+                    </div>
+                    <div class="text-xs text-gray-500 mt-1">
+                        Delivered: <span class="text-green-600 font-medium">${item.delivered}</span> | 
+                        Canceled: <span class="text-red-600 font-medium">${item.canceled}</span> | 
+                        Total: <span class="font-medium">${item.total}</span>
+                    </div>
+                </li>`;
+            });
+        }
+        
+        // NEW Function - Replaces old updateBookedNotDispatchedList
+        function updateBookedNotDispatchedList(bookedData) {
+            const container = document.getElementById('booked-not-dispatched');
+            container.innerHTML = '';
+            let totalBooked = 0;
+            
+            // Define categories in the order we want to display them
+            const categories = [
+                { range: '10+ days', data: bookedData['10+'] },
+                { range: '8-10 days', data: bookedData['8-10'] },
+                { range: '5-7 days', data: bookedData['5-7'] },
+                { range: '2-4 days', data: bookedData['2-4'] }
+            ];
+
+            categories.forEach(({ range, data }) => {
+                totalBooked += data.length;
+                if (data.length > 0) {
+                    const orderRows = data.map(o => {
+                        let bookingDate = o.bookingDate instanceof Date ? o.bookingDate : new Date(o.bookingDate);
+                        const dateStr = !isNaN(bookingDate.getTime()) ? bookingDate.toLocaleDateString('en-CA') : 'N/A';
+                        // const copyText = `${o.consigneeName || ''} ${o.consigneeContact || ''}`; // Removed single copy
+                        return `<tr>
+                            <td class="p-1.5 text-center"><input type="checkbox" class="order-checkbox" data-name="${o.consigneeName || ''}" data-contact="${o.consigneeContact || ''}" data-tracking="${o.trackingNo || ''}"></td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${o.trackingNo || '-'}</td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">
+                                ${o.consigneeName || 'Unknown'} (${o.consigneeContact || 'N/A'})
+                            </td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${dateStr}</td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${o.destination || '-'}</td>
+                        </tr>`;
+                    }).join('');
+                    
+                    const accordionItem = document.createElement('div');
+                    accordionItem.className = 'border border-gray-200 rounded-lg';
+                    accordionItem.innerHTML = `
+                        <button class="accordion-header w-full flex justify-between items-center text-left p-3 bg-gray-50 hover:bg-gray-100 focus:outline-none">
+                            <span class="font-medium text-gray-700 text-sm">${range}</span>
+                            <div class="flex items-center">
+                                <span class="font-semibold bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 text-xs mr-2">${data.length}</span>
+                                <svg class="w-4 h-4 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                            </div>
+                        </button>
+                        <div class="accordion-content bg-white">
+                            <div class="p-2 flex justify-end">
+                                <button class="bulk-copy-btn px-3 py-1 bg-indigo-600 text-white text-xs rounded font-medium hover:bg-indigo-700">Copy Selected</button>
+                            </div>
+                            <div class="p-2 overflow-x-auto" style="max-height: 200px; overflow-y: auto;">
+                                <table class="min-w-full">
+                                    <thead>
+                                        <tr>
+                                            <th class="p-1.5 w-10"><input type="checkbox" class="select-all-checkbox"></th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Tracking #</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Customer (Name & Contact)</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Booked On</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">City</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${orderRows}</tbody>
+                                </table>
+                            </div>
+                        </div>`;
+                    container.appendChild(accordionItem);
+                }
+            });
+
+            if (totalBooked === 0) {
+                container.innerHTML = `<p class="text-center text-sm text-gray-500">No orders found stuck in 'Booked' status for 2+ days.</p>`;
+            }
+            
+            container.querySelectorAll('.accordion-header').forEach(button => button.addEventListener('click', (e) => {
+                const content = button.nextElementSibling;
+                button.querySelector('svg').classList.toggle('rotate-180');
+                content.style.maxHeight = content.style.maxHeight ? null : content.scrollHeight + "px";
+            }));
+        }
+
+        function updateStuckInTransitList(stuckData) {
+            const container = document.getElementById('stuck-in-transit');
+            container.innerHTML = '';
+            let totalStuck = 0;
+            Object.entries(stuckData).forEach(([range, orders]) => {
+                totalStuck += orders.length;
+                if(orders.length > 0) {
+                    const orderRows = orders.map(o => {
+                         // const copyText = `${o.consigneeName || ''} ${o.consigneeContact || ''}`; // Removed single copy
+                        return `<tr>
+                            <td class="p-1.5 text-center"><input type="checkbox" class="order-checkbox" data-name="${o.consigneeName || ''}" data-contact="${o.consigneeContact || ''}" data-tracking="${o.trackingNo || ''}"></td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${o.trackingNo || '-'}</td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">
+                                ${o.consigneeName || 'Unknown'} (${o.consigneeContact || 'N/A'})
+                            </td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${o.status || '-'}</td>
+                            <td class="p-1.5 text-xs whitespace-nowrap">${o.destination || '-'}</td>
+                        </tr>`
+                    }).join('');
+                    const accordionItem = document.createElement('div');
+                    accordionItem.className = 'border border-gray-200 rounded-lg';
+                    accordionItem.innerHTML = `<button class="accordion-header w-full flex justify-between items-center text-left p-3 bg-gray-50 hover:bg-gray-100 focus:outline-none"><span class="font-medium text-gray-700 text-sm">${range} days</span><div class="flex items-center"><span class="font-semibold bg-orange-100 text-orange-700 rounded-full px-2 py-0.5 text-xs mr-2">${orders.length}</span><svg class="w-4 h-4 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></div></button>
+                        <div class="accordion-content bg-white">
+                            <div class="p-2 flex justify-end">
+                                <button class="bulk-copy-btn px-3 py-1 bg-indigo-600 text-white text-xs rounded font-medium hover:bg-indigo-700">Copy Selected</button>
+                            </div>
+                            <div class="p-2 overflow-x-auto" style="max-height: 200px; overflow-y: auto;">
+                                <table class="min-w-full">
+                                    <thead>
+                                        <tr>
+                                            <th class="p-1.5 w-10"><input type="checkbox" class="select-all-checkbox"></th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Tracking #</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Customer (Name & Contact)</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+                                            <th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">City</th>
+                                        </tr>
+                                    </thead>
+                                <tbody>${orderRows}</tbody>
+                                </table>
+                            </div>
+                        </div>`;
+                    container.appendChild(accordionItem);
+                }
+            });
+             if (totalStuck === 0) {
+                 container.innerHTML = `<p class="text-center text-sm text-gray-500">No significantly delayed orders found.</p>`;
+            }
+             container.querySelectorAll('.accordion-header').forEach(button => button.addEventListener('click', () => {
+                const content = button.nextElementSibling;
+                button.querySelector('svg').classList.toggle('rotate-180');
+                content.style.maxHeight = content.style.maxHeight ? null : content.scrollHeight + "px";
+            }));
+        }
+
+        function updateRepeatOffendersList(offenders) {
+             const container = document.getElementById('repeat-offenders');
+             container.innerHTML = '';
+             const sortedOffenders = Object.entries(offenders)
+                .filter(([contact, orders]) => orders.length > 1)
+                .sort((a,b) => b[1].length - a[1].length)
+                .slice(0, 5);
+            
+            if (sortedOffenders.length > 0) {
+                 sortedOffenders.forEach(([contact, orders]) => {
+                    const orderRows = orders.map(o => `<tr><td class="p-1.5 text-xs whitespace-nowrap">${o.trackingNo || '-'}</td><td class="p-1.5 text-xs whitespace-nowrap">${o.status || '-'}</td><td class="p-1.5 text-xs whitespace-nowrap">${o.destination || '-'}</td><td class.p-1.5 text-xs whitespace-nowrap">${o.reason || o.cancellationRemarks || 'N/A'}</td></tr>`).join('');
+                     const accordionItem = document.createElement('div');
+                    accordionItem.className = 'border border-gray-200 rounded-lg';
+                    const copyText = `${orders[0].consigneeName || ''} ${orders[0].consigneeContact || ''}`;
+                    accordionItem.innerHTML = `<button class="accordion-header w-full flex justify-between items-center text-left p-3 bg-gray-50 hover:bg-gray-100 focus:outline-none">
+                        <span class="font-medium text-gray-700 text-sm">${orders[0].consigneeName || 'Unknown'} (${contact})</span>
+                        <div class="flex items-center">
+                            <button class="copy-btn mr-2 px-2 py-0.5 bg-gray-200 text-gray-700 text-xs rounded hover:bg-gray-300" data-copy="${copyText}">Copy</button>
+                            <span class="font-semibold bg-purple-100 text-purple-700 rounded-full px-2 py-0.5 text-xs mr-2">${orders.length}</span>
+                            <svg class="w-4 h-4 text-gray-500 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                        </button><div class="accordion-content bg-white"><div class="p-2 overflow-x-auto" style="max-height: 200px; overflow-y: auto;"><table class="min-w-full"><thead><tr><th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Tracking #</th><th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th><th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">City</th><th class="p-1.5 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reason</th></tr></thead><tbody>${orderRows}</tbody></table></div></div>`;
+                    container.appendChild(accordionItem);
+                 });
+                  container.querySelectorAll('.accordion-header').forEach(button => button.addEventListener('click', () => {
+                    const content = button.nextElementSibling;
+                    button.querySelector('svg').classList.toggle('rotate-180');
+                    content.style.maxHeight = content.style.maxHeight ? null : content.scrollHeight + "px";
+                }));
+            } else {
+                 container.innerHTML = `<p class="text-center text-sm text-gray-500">No customers with multiple cancellations found.</p>`;
+            }
+        }
+        
+        function getWeeklyData(data, city = null) {
+            const weeklyPerformance = {};
+            const filteredData = city ? data.filter(row => row.destination === city) : data;
+
+            filteredData.forEach(row => {
+                let bookingDate = row.bookingDate instanceof Date ? row.bookingDate : new Date(row.bookingDate);
+                if(isNaN(bookingDate.getTime())) return;
+
+                const weekStart = new Date(bookingDate);
+                weekStart.setHours(0,0,0,0);
+                weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+                const weekKey = weekStart.toISOString().split('T')[0];
+
+                if (!weeklyPerformance[weekKey]) weeklyPerformance[weekKey] = { delivered: 0, canceled: 0, date: weekStart };
+                const status = (row.status || '').toLowerCase();
+                if(status.includes('delivered')) weeklyPerformance[weekKey].delivered++;
+                else if(status.includes('cancel') || status.includes('return')) weeklyPerformance[weekKey].canceled++;
+            });
+            
+            const sortedWeeks = Object.values(weeklyPerformance).sort((a,b) => a.date - b.date);
+            return {
+                labels: sortedWeeks.map(w => w.date.toLocaleDateString('en-CA')),
+                deliveredData: sortedWeeks.map(w => w.delivered),
+                canceledData: sortedWeeks.map(w => w.canceled)
+            };
+        }
+
+        function renderPerformanceChart(labels, deliveredData, canceledData) {
+            const ctx = document.getElementById('performanceChart').getContext('2d');
+            if (performanceChart) performanceChart.destroy();
+            performanceChart = new Chart(ctx, { type: 'line', data: { labels, datasets: [{ label: 'Delivered', data: deliveredData, borderColor: 'rgb(34, 197, 94)', backgroundColor: 'rgba(34, 197, 94, 0.1)', fill: true, tension: 0.3 }, { label: 'Canceled/Returned', data: canceledData, borderColor: 'rgb(239, 68, 68)', backgroundColor: 'rgba(239, 68, 68, 0.1)', fill: true, tension: 0.3 }] }, options: { responsive: true, scales: { y: { beginAtZero: true } } } });
+        }
+        
+        function renderAreaPerformanceChart(labels, deliveredData, canceledData) {
+            const ctx = document.getElementById('areaPerformanceChart').getContext('2d');
+            if (areaPerformanceChart) areaPerformanceChart.destroy();
+            areaPerformanceChart = new Chart(ctx, { type: 'bar', data: { labels, datasets: [{ label: 'Delivered', data: deliveredData, backgroundColor: 'rgba(59, 130, 246, 0.7)' }, { label: 'Canceled/Returned', data: canceledData, backgroundColor: 'rgba(239, 68, 68, 0.7)' }] }, options: { responsive: true, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } } });
+        }
+        
+        function generateInsights(data, top, bottom, reasons, bookedCount) {
+            const insightsList = document.getElementById('insights-list');
+            insightsList.innerHTML = '';
+            let insights = [];
+
+            if (bookedCount > 0) {
+                 insights.push(`You have <strong>${bookedCount} orders</strong> stuck in "Booked" status that have not been dispatched. See "Deeper Analysis" to action them.`);
+            }
+            if(bottom.length > 0) {
+                insights.push(`Your top priority should be <strong>${bottom[0].city}</strong>, which has the highest cancellation rate of <strong>${bottom[0].cancelRate.toFixed(1)}%</strong>.`);
+            }
+            if(top.length > 0) {
+                insights.push(`<strong>${top[0].city}</strong> is your best performing area with the lowest cancellation rate of <strong>${top[0].cancelRate.toFixed(1)}%</strong>.`);
+            }
+             if(reasons.length > 0) {
+                const topReason = reasons[0][0];
+                insights.push(`The most common reason for cancellations & returns is "<strong>${topReason}</strong>", accounting for ${reasons[0][1].length} failed deliveries.`);
+            }
+
+            if(insights.length === 0) {
+                insights.push("Upload a larger dataset to generate more detailed insights.");
+            }
+
+            insights.forEach(insight => {
+                insightsList.innerHTML += `<li class="flex items-start"><svg class="w-4 h-4 text-indigo-500 mr-3 mt-1 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg><span>${insight}</span></li>`;
+            });
+        }
+        
+        const statusModal = document.getElementById('status-modal');
+        document.getElementById('other-statuses-card').addEventListener('click', () => statusModal.classList.remove('hidden'));
+        document.getElementById('close-status-modal').addEventListener('click', () => statusModal.classList.add('hidden'));
+        statusModal.addEventListener('click', (e) => { if(e.target === statusModal) statusModal.classList.add('hidden'); });
+
+        // --- NEW ---
+        // Global click listener for copy buttons
+        function copyToClipboard(text, buttonEl) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                buttonEl.textContent = 'Copied!';
+                setTimeout(() => {
+                    buttonEl.textContent = 'Copy';
+                }, 1500);
+            } catch (err) {
+                console.error('Failed to copy text: ', err);
+                buttonEl.textContent = 'Failed!';
+                 setTimeout(() => {
+                    buttonEl.textContent = 'Copy';
+                }, 1500);
+            }
+            document.body.removeChild(textarea);
+        }
+
+        dashboard.addEventListener('click', function(e) {
+            if (e.target.classList.contains('copy-btn')) {
+                e.stopPropagation(); // Prevent accordion from toggling
+                e.preventDefault();
+                const textToCopy = e.target.getAttribute('data-copy');
+                copyToClipboard(textToCopy, e.target);
+            }
+            
+            // 2. Handle NEW "Copy Selected"
+            else if (e.target.classList.contains('bulk-copy-btn')) {
+                e.stopPropagation();
+                e.preventDefault();
+                const accordionContent = e.target.closest('.accordion-content');
+                const checkedBoxes = accordionContent.querySelectorAll('.order-checkbox:checked');
+                
+                if (checkedBoxes.length === 0) {
+                    const originalText = e.target.textContent;
+                    e.target.textContent = 'Select orders!';
+                    e.target.classList.add('bg-red-500', 'hover:bg-red-600');
+                    setTimeout(() => {
+                        e.target.textContent = originalText;
+                        e.target.classList.remove('bg-red-500', 'hover:bg-red-600');
+                    }, 1500);
+                    return;
+                }
+
+                let textToCopy = '';
+                checkedBoxes.forEach(box => {
+                    const name = box.dataset.name;
+                    const contact = box.dataset.contact;
+                    const tracking = box.dataset.tracking;
+                    textToCopy += `${name} (${contact}) - ${tracking}\n`;
+                });
+
+                copyToClipboard(textToCopy.trim(), e.target);
+            }
+
+            // 3. Handle NEW "Select All"
+            else if (e.target.classList.contains('select-all-checkbox')) {
+                e.stopPropagation();
+                // Find the parent table to scope the checkbox selection
+                const table = e.target.closest('table');
+                if (table) {
+                    const allCheckboxes = table.querySelectorAll('.order-checkbox');
+                    allCheckboxes.forEach(box => {
+                        box.checked = e.target.checked;
+                    });
+                }
+            }
+        });
+        // --- END NEW ---
+
+    </script>
+</body>
+</html>
+
